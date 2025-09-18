@@ -18,7 +18,7 @@ function RegisterForm() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const { register } = useAuth(); // this should call Supabase's signup and profile insert
+  const { signUp } = useAuth(); // Changed from 'register' to 'signUp'
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -37,13 +37,12 @@ function RegisterForm() {
     setLoading(true);
 
     try {
-      await register({
-        firstName: formData.firstName,
-        lastName: formData.lastName,
-        email: formData.email,
-        password: formData.password,
+      // Use signUp instead of register
+      await signUp(formData.email, formData.password, {
+        first_name: formData.firstName,
+        last_name: formData.lastName,
         phone: formData.phone,
-        outlookEmail: formData.outlookEmail
+        outlook_email: formData.outlookEmail
       });
       // After successful registration, prompt for Outlook sync if email is provided
       if (formData.outlookEmail) {

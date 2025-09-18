@@ -108,7 +108,390 @@ app.get('/api/kpi', (req, res) => {
   res.json(kpiData);
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Backend server running on port ${PORT}`);
+
+// Import Outlook email service (temporarily disabled)
+// import { sendOutlookEmail, scheduleOutlookEmail, getOutlookProfile, getRecentSentEmails } from './helpers/outlookEmailService.js';
+
+// Outlook Email Endpoints (temporarily disabled)
+/*
+app.post('/api/outlook/send-email', async (req, res) => {
+  try {
+    const { userEmail, emailData } = req.body;
+    
+    if (!userEmail || !emailData) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'User email and email data are required' 
+      });
+    }
+
+    const result = await sendOutlookEmail(userEmail, emailData);
+    res.json(result);
+
+  } catch (error) {
+    console.error('Send email error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to send email' 
+    });
+  }
 });
+
+app.post('/api/outlook/schedule-email', async (req, res) => {
+  try {
+    const { userEmail, emailData, scheduleTime } = req.body;
+    
+    if (!userEmail || !emailData || !scheduleTime) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'User email, email data, and schedule time are required' 
+      });
+    }
+
+    const result = await scheduleOutlookEmail(userEmail, emailData, new Date(scheduleTime));
+    res.json(result);
+
+  } catch (error) {
+    console.error('Schedule email error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to schedule email' 
+    });
+  }
+});
+
+app.get('/api/outlook/profile/:userEmail', async (req, res) => {
+  try {
+    const { userEmail } = req.params;
+    
+    if (!userEmail) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'User email is required' 
+      });
+    }
+
+    const profile = await getOutlookProfile(userEmail);
+    res.json({ success: true, profile });
+
+  } catch (error) {
+    console.error('Get profile error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to get profile' 
+    });
+  }
+});
+
+app.get('/api/outlook/sent-emails/:userEmail', async (req, res) => {
+  try {
+    const { userEmail } = req.params;
+    const { limit = 10 } = req.query;
+    
+    if (!userEmail) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'User email is required' 
+      });
+    }
+
+    const emails = await getRecentSentEmails(userEmail, parseInt(limit));
+    res.json({ success: true, emails });
+
+  } catch (error) {
+    console.error('Get sent emails error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to get sent emails' 
+    });
+  }
+});
+*/
+
+// Email Templates API Routes
+app.post('/api/email-templates', async (req, res) => {
+  try {
+    const { title, subject, content, category } = req.body;
+    
+    if (!title || !subject || !content) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Title, subject, and content are required' 
+      });
+    }
+
+    // Create template with mock user ID for now
+    // In production, you would get this from authentication
+    const template = {
+      id: Date.now().toString(),
+      title,
+      subject,
+      content,
+      category: category || 'MY TEMPLATES',
+      created_by: 'mock-user-id',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+
+    res.json({ 
+      success: true, 
+      template,
+      message: 'Email template saved successfully' 
+    });
+
+  } catch (error) {
+    console.error('Create email template error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to create email template' 
+    });
+  }
+});
+
+app.get('/api/email-templates', async (req, res) => {
+  try {
+    // For now, return mock data
+    // In a real implementation, you would fetch from database
+    const templates = [
+      {
+        id: '1',
+        title: 'Welcome Email',
+        subject: 'Welcome to Our Services',
+        content: '<p>Dear {{first_name}},</p><p>Welcome to our insurance services!</p>',
+        category: 'MY TEMPLATES',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: '2',
+        title: 'Policy Renewal Reminder',
+        subject: 'Your Policy Renewal is Coming Up',
+        content: '<p>Dear {{first_name}},</p><p>This is a friendly reminder about your policy renewal.</p>',
+        category: 'KEEP-IN-TOUCH',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }
+    ];
+
+    res.json({ 
+      success: true, 
+      templates 
+    });
+
+  } catch (error) {
+    console.error('Get email templates error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to fetch email templates' 
+    });
+  }
+});
+
+app.put('/api/email-templates/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, subject, content, category } = req.body;
+    
+    if (!title || !subject || !content) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Title, subject, and content are required' 
+      });
+    }
+
+    // Update template with mock data
+    const template = {
+      id,
+      title,
+      subject,
+      content,
+      category: category || 'MY TEMPLATES',
+      created_by: 'mock-user-id',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+
+    res.json({ 
+      success: true, 
+      template,
+      message: 'Email template updated successfully' 
+    });
+
+  } catch (error) {
+    console.error('Update email template error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to update email template' 
+    });
+  }
+});
+
+app.delete('/api/email-templates/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // For now, return a success response
+    res.json({ 
+      success: true, 
+      message: 'Email template deleted successfully' 
+    });
+
+  } catch (error) {
+    console.error('Delete email template error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to delete email template' 
+    });
+  }
+});
+
+// Social Media Posts API Routes
+app.post('/api/social-media-posts', async (req, res) => {
+  try {
+    const { title, content, platforms, scheduled_at, status, media_url, category } = req.body;
+    
+    if (!content || !platforms || platforms.length === 0) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Content and platforms are required' 
+      });
+    }
+
+    // For now, we'll return a success response
+    const post = {
+      id: Date.now().toString(),
+      title: title || 'Untitled Post',
+      content,
+      platforms,
+      scheduled_at,
+      status: status || 'draft',
+      media_url,
+      category: category || 'General',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    };
+
+    res.json({ 
+      success: true, 
+      post,
+      message: 'Social media post saved successfully' 
+    });
+
+  } catch (error) {
+    console.error('Create social media post error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to create social media post' 
+    });
+  }
+});
+
+app.get('/api/social-media-posts', async (req, res) => {
+  try {
+    // For now, return mock data
+    const posts = [
+      {
+        id: '1',
+        title: 'Insurance Tips',
+        content: 'Protect what matters most with comprehensive insurance coverage.',
+        platforms: ['facebook', 'instagram'],
+        scheduled_at: null,
+        status: 'published',
+        media_url: null,
+        category: 'General',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      },
+      {
+        id: '2',
+        title: 'Customer Success Story',
+        content: 'Thank you to our valued customer for trusting us with their insurance needs.',
+        platforms: ['linkedin'],
+        scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        status: 'scheduled',
+        media_url: null,
+        category: 'Customer Stories',
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      }
+    ];
+
+    res.json({ 
+      success: true, 
+      posts 
+    });
+
+  } catch (error) {
+    console.error('Get social media posts error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to fetch social media posts' 
+    });
+  }
+});
+
+app.put('/api/social-media-posts/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, content, platforms, scheduled_at, status, media_url, category } = req.body;
+    
+    if (!content || !platforms || platforms.length === 0) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Content and platforms are required' 
+      });
+    }
+
+    // For now, return a success response
+    const post = {
+      id,
+      title: title || 'Untitled Post',
+      content,
+      platforms,
+      scheduled_at,
+      status: status || 'draft',
+      media_url,
+      category: category || 'General',
+      updated_at: new Date().toISOString()
+    };
+
+    res.json({ 
+      success: true, 
+      post,
+      message: 'Social media post updated successfully' 
+    });
+
+  } catch (error) {
+    console.error('Update social media post error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to update social media post' 
+    });
+  }
+});
+
+app.delete('/api/social-media-posts/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // For now, return a success response
+    res.json({ 
+      success: true, 
+      message: 'Social media post deleted successfully' 
+    });
+
+  } catch (error) {
+    console.error('Delete social media post error:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: error.message || 'Failed to delete social media post' 
+    });
+  }
+});
+
+// Start the server
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
+  console.log(`Health check: http://localhost:${PORT}/api/health`);
+});
+

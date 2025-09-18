@@ -5,17 +5,19 @@ import { getUsers } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../hooks/useToast';
 
-function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Search team members..." }) {
+function UserSelectModal({ isOpen, onClose, onUserSelected, onGroupSelected, placeholder = "Search team members..." }) {
   const { user: currentUser } = useAuth();
   const { showError } = useToast();
   
   const [query, setQuery] = useState('');
   const [users, setUsers] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       fetchUsers();
+      fetchGroups();
     }
   }, [isOpen]);
 
@@ -38,6 +40,47 @@ function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Searc
     }
   };
 
+  const fetchGroups = () => {
+    // For now, create some mock groups
+    // In a real app, this would fetch from an API
+    const mockGroups = [
+      {
+        id: 'group-1',
+        name: 'Development Team',
+        members: [],
+        lastMessage: '',
+        lastMessageTime: new Date().toISOString(),
+        unreadCount: 0,
+        avatar: null,
+        created_at: new Date().toISOString(),
+        created_by: currentUser?.id
+      },
+      {
+        id: 'group-2',
+        name: 'Marketing Team',
+        members: [],
+        lastMessage: '',
+        lastMessageTime: new Date().toISOString(),
+        unreadCount: 0,
+        avatar: null,
+        created_at: new Date().toISOString(),
+        created_by: currentUser?.id
+      },
+      {
+        id: 'group-3',
+        name: 'Sales Team',
+        members: [],
+        lastMessage: '',
+        lastMessageTime: new Date().toISOString(),
+        unreadCount: 0,
+        avatar: null,
+        created_at: new Date().toISOString(),
+        created_by: currentUser?.id
+      }
+    ];
+    setGroups(mockGroups);
+  };
+
   const filteredUsers = users.filter(user => {
     const searchLower = query.toLowerCase();
     const firstName = String(user.first_name || '').toLowerCase();
@@ -48,8 +91,22 @@ function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Searc
     return fullName.includes(searchLower) || email.includes(searchLower);
   });
 
+  const filteredGroups = groups.filter(group => {
+    const searchLower = query.toLowerCase();
+    const name = String(group.name || '').toLowerCase();
+    return name.includes(searchLower);
+  });
+
   const handleSelect = (user) => {
     onUserSelected(user);
+    setQuery('');
+    onClose();
+  };
+
+  const handleGroupSelect = (group) => {
+    if (onGroupSelected) {
+      onGroupSelected(group);
+    }
     setQuery('');
     onClose();
   };
@@ -97,6 +154,8 @@ function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Searc
               <FiSearch className="text-gray-400 w-4 h-4" />
             </div>
             <input
+              id="user-search-input"
+              name="userSearch"
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -112,8 +171,41 @@ function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Searc
                 <div className="animate-spin w-6 h-6 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-2"></div>
                 <p className="text-gray-500 text-sm">Loading team members...</p>
               </div>
-            ) : filteredUsers.length > 0 ? (
-              filteredUsers.map((user) => (
+            ) : (filteredUsers.length > 0 || filteredGroups.length > 0) ? (
+              <>
+                {/* Groups Section */}
+                {filteredGroups.length > 0 && (
+                  <div className="mb-4">
+                    <h3 className="text-sm font-semibold text-gray-700 mb-2 px-1">Groups</h3>
+                    {filteredGroups.map((group) => (
+                      <button
+                        key={group.id}
+                        onClick={() => handleGroupSelect(group)}
+                        className="flex items-center w-full px-3 py-3 text-left rounded-lg hover:bg-green-50 hover:border-green-200 border border-transparent transition-all duration-200 group mb-2"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center text-white mr-3 shadow-md group-hover:scale-110 transition-transform">
+                          {group.name?.[0]?.toUpperCase() || 'G'}
+                        </div>
+                        <div className="flex-1">
+                          <div className="font-semibold text-gray-900 group-hover:text-green-700">
+                            {group.name}
+                          </div>
+                          <div className="text-sm text-gray-500">Group Chat</div>
+                          <div className="flex items-center space-x-1 mt-1">
+                            <div className="w-2 h-2 bg-green-500 rounded-full"></div>
+                            <span className="text-xs text-green-600">Active</span>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Users Section */}
+                {filteredUsers.length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-700 mb-2 px-1">Team Members</h3>
+                    {filteredUsers.map((user) => (
                 <button
                   key={user.id}
                   onClick={() => handleSelect(user)}
@@ -133,7 +225,10 @@ function UserSelectModal({ isOpen, onClose, onUserSelected, placeholder = "Searc
                     </div>
                   </div>
                 </button>
-              ))
+                    ))}
+                  </div>
+                )}
+              </>
             ) : (
               <div className="text-center py-8">
                 <FiUser className="w-8 h-8 text-gray-400 mx-auto mb-2" />

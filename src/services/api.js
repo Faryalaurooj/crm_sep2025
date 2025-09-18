@@ -775,19 +775,93 @@ export const createEmailTemplate = async (templateData) => {
   }
 };
 // Send email campaign
+// Updated sendEmailCampaign function with Outlook integration
 export const sendEmailCampaign = async (campaignData) => {
   try {
-    // In a real implementation, this would send emails to recipients
-    // For now, we'll create email records for tracking
-    const { recipients, tags, subject, content, sendTime, scheduledDate, scheduledTime } = campaignData;
+    const { recipients, cc, bcc, subject, content, sendTime, scheduledDate, scheduledTime, attachments, priority, readReceipt, deliveryConfirmation } = campaignData;
     
-    // Calculate send time
-    let scheduledAt = null;
-    if (sendTime === 'scheduled' && scheduledDate && scheduledTime) {
-      scheduledAt = new Date(`${scheduledDate}T${scheduledTime}`).toISOString();
+    // Get current user's email from auth context
+    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
+    const userEmail = currentUser.email;
+    
+    if (!userEmail) {
+      throw new Error('User email not found. Please ensure you are logged in.');
     }
+
+    // Prepare email data for Outlook
+    const emailData = {
+      recipients: recipients.map(r => typeof r === 'string' ? r : r.email),
+      cc: cc || [],
+      bcc: bcc || [],
+      subject,
+      body: content,
+      bodyType: 'HTML',
+      attachments: attachments || []
+    };
+
+    let result;
     
-    // Create email records for each recipient
+    if (sendTime === 'now') {
+      // Send immediate email via Outlook
+      const response = await fetch('http://localhost:5000/api/outlook/send-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          userEmail,
+          emailData
+        })
+      });
+
+      const outlookResult = await response.json();
+      
+      if (!outlookResult.success) {
+        throw new Error(outlookResult.error || 'Failed to send email via Outlook');
+      }
+
+      result = {
+        success: true,
+        message: 'Email sent successfully via Outlook',
+        recipientCount: recipients.length
+      };
+    } else if (sendTime === 'scheduled' && scheduledDate && scheduledTime) {
+      // Schedule email via Outlook
+      const scheduleTime = new Date(`${scheduledDate}T${scheduledTime}`).toISOString();
+      
+      const response = await fetch('http://localhost:5000/api/outlook/schedule-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          userEmail,
+          emailData,
+          scheduleTime
+        })
+      });
+
+      const outlookResult = await response.json();
+      
+      if (!outlookResult.success) {
+        throw new Error(outlookResult.error || 'Failed to schedule email via Outlook');
+      }
+
+      result = {
+        success: true,
+        message: 'Email scheduled successfully via Outlook',
+        recipientCount: recipients.length,
+        scheduledFor: scheduleTime
+      };
+    } else {
+      throw new Error('Invalid send time configuration');
+    }
+
+    // Also create email records in database for tracking
+    const scheduledAt = sendTime === 'scheduled' && scheduledDate && scheduledTime 
+      ? new Date(`${scheduledDate}T${scheduledTime}`).toISOString() 
+      : null;
+
     const emailPromises = recipients.map(recipient => {
       return supabase
         .from('emails')
@@ -796,17 +870,15 @@ export const sendEmailCampaign = async (campaignData) => {
           content,
           scheduled_at: scheduledAt,
           status: sendTime === 'now' ? 'sent' : 'scheduled',
-          sent_at: sendTime === 'now' ? new Date().toISOString() : null
+          sent_at: sendTime === 'now' ? new Date().toISOString() : null,
+          recipient_email: typeof recipient === 'string' ? recipient : recipient.email,
+          sent_via: 'outlook'
         });
     });
-    
+
     await Promise.all(emailPromises);
-    
-    return {
-      success: true,
-      message: `Email campaign ${sendTime === 'now' ? 'sent' : 'scheduled'} successfully`,
-      recipientCount: recipients.length
-    };
+
+    return result;
   } catch (error) {
     console.error('Error sending email campaign:', error);
     throw error;
@@ -852,6 +924,171 @@ export const deleteEmailTemplate = async (id) => {
     .eq('id', id);
 
   if (error) {
+    throw new Error(error.message);
+  }
+};
+
+// Enhanced Sticky Notes API
+export const createStickyNote = async (noteData) => {
+  try {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { title, content, color, is_pinned, contacts } = noteData;
+
+    // Create the sticky note
+    const { data: note, error: noteError } = await supabase
+      .from('sticky_notes')
+      .insert([{
+        title,
+        content,
+        color: color || 'yellow',
+        is_pinned: is_pinned || false,
+        created_by: user.id
+      }])
+      .select()
+      .single();
+
+    if (noteError) throw noteError;
+
+    // Associate with contacts if provided
+    if (contacts && contacts.length > 0) {
+      const contactAssociations = contacts.map(contactId => ({
+        sticky_note_id: note.id,
+        contact_id: contactId
+      }));
+
+      const { error: contactError } = await supabase
+        .from('sticky_note_contacts')
+        .insert(contactAssociations);
+
+      if (contactError) {
+        console.warn('Failed to associate contacts:', contactError);
+      }
+    }
+
+    return note;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+};
+
+export const getStickyNotes = async () => {
+  try {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { data, error } = await supabase
+      .from('sticky_notes')
+      .select(`
+        *,
+        sticky_note_contacts (
+          contact_id,
+          contacts (
+            id,
+            first_name,
+            last_name,
+            email,
+            company_name
+          )
+        )
+      `)
+      .eq('created_by', user.id)
+      .order('is_pinned', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    // Transform the data to include contacts in a more accessible format
+    const transformedData = data.map(note => ({
+      ...note,
+      contacts: note.sticky_note_contacts?.map(sc => sc.contacts) || []
+    }));
+
+    return transformedData;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+};
+
+export const updateStickyNote = async (id, updates) => {
+  try {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { title, content, color, is_pinned, contacts, x_position, y_position } = updates;
+
+    // Update the sticky note
+    const { data: note, error: noteError } = await supabase
+      .from('sticky_notes')
+      .update({
+        title,
+        content,
+        color,
+        is_pinned,
+        x_position,
+        y_position,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .eq('created_by', user.id)
+      .select()
+      .single();
+
+    if (noteError) throw noteError;
+
+    // Update contact associations if provided
+    if (contacts !== undefined) {
+      // Remove existing associations
+      await supabase
+        .from('sticky_note_contacts')
+        .delete()
+        .eq('sticky_note_id', id);
+
+      // Add new associations
+      if (contacts.length > 0) {
+        const contactAssociations = contacts.map(contactId => ({
+          sticky_note_id: id,
+          contact_id: contactId
+        }));
+
+        const { error: contactError } = await supabase
+          .from('sticky_note_contacts')
+          .insert(contactAssociations);
+
+        if (contactError) {
+          console.warn('Failed to update contact associations:', contactError);
+        }
+      }
+    }
+
+    return note;
+  } catch (error) {
+    throw new Error(error.message);
+  }
+};
+
+export const deleteStickyNote = async (id) => {
+  try {
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { error } = await supabase
+      .from('sticky_notes')
+      .delete()
+      .eq('id', id)
+      .eq('created_by', user.id);
+
+    if (error) throw error;
+  } catch (error) {
     throw new Error(error.message);
   }
 };
@@ -925,65 +1162,85 @@ export const deleteEmailSignature = async (id) => {
 // Social Media Posts API
 export const createSocialMediaPost = async (postData) => {
   try {
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-      
-    if (userError) throw userError;
-    if (!user) throw new Error('No authenticated user found');
+    const response = await fetch('http://localhost:5000/api/social-media-posts', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(postData)
+    });
 
-    const { data, error } = await supabase
-      .from('social_media_posts')
-      .insert([{
-        ...postData,
-        created_by: user.id
-      }])
-      .select()
-      .single();
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to create social media post');
+    }
 
-    if (error) throw error;
-    return data;
+    const result = await response.json();
+    return result.post;
   } catch (error) {
     throw new Error(error.message);
   }
 };
 
 export const getSocialMediaPosts = async () => {
-  const { data, error } = await supabase
-    .from('social_media_posts')
-    .select('*')
-    .order('created_at', { ascending: false });
+  try {
+    const response = await fetch('http://localhost:5000/api/social-media-posts', {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
 
-  if (error) {
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to fetch social media posts');
+    }
+
+    const result = await response.json();
+    return result.posts;
+  } catch (error) {
     throw new Error(error.message);
   }
-
-  return data;
 };
 
 export const updateSocialMediaPost = async (id, updates) => {
-  const { data, error } = await supabase
-    .from('social_media_posts')
-    .update({
-      ...updates,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', id)
-    .select()
-    .single();
+  try {
+    const response = await fetch(`http://localhost:5000/api/social-media-posts/${id}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(updates)
+    });
 
-  if (error) {
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to update social media post');
+    }
+
+    const result = await response.json();
+    return result.post;
+  } catch (error) {
     throw new Error(error.message);
   }
-
-  return data;
 };
 
 export const deleteSocialMediaPost = async (id) => {
-  const { error } = await supabase
-    .from('social_media_posts')
-    .delete()
-    .eq('id', id);
+  try {
+    const response = await fetch(`http://localhost:5000/api/social-media-posts/${id}`, {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json'
+      }
+    });
 
-  if (error) {
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error || 'Failed to delete social media post');
+    }
+
+    return true;
+  } catch (error) {
     throw new Error(error.message);
   }
 };
@@ -1276,7 +1533,107 @@ export const getPoliciesByContactId = async (contactId) => {
   }
 };
 
-// Text Messages API
+// Internal Team Messages API (no external integrations)
+export const createInternalMessage = async (messageData, mediaFile = null) => {
+  try {
+    console.log('💬 createInternalMessage: Starting with data:', messageData);
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    let media_url = null;
+    
+    // Upload file if provided
+    if (mediaFile) {
+      console.log('💬 createInternalMessage: Uploading media file...');
+      try {
+        const fileExt = mediaFile.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+        
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from('message-attachments')
+          .upload(fileName, mediaFile);
+        
+        if (uploadError) {
+          console.error('💬 Upload error:', uploadError);
+          throw new Error(`File upload failed: ${uploadError.message}`);
+        }
+        
+        const { data: { publicUrl } } = supabase.storage
+          .from('message-attachments')
+          .getPublicUrl(fileName);
+        
+        media_url = publicUrl;
+        console.log('💬 createInternalMessage: Media uploaded successfully:', media_url);
+        
+      } catch (uploadError) {
+        console.error('💬 File upload failed:', uploadError);
+        media_url = null;
+        console.log('💬 Continuing without file upload...');
+      }
+    }
+
+    // Check if this is a group message or direct message
+    if (messageData.group_id) {
+      console.log('💬 createInternalMessage: Creating group message');
+      
+      const groupMessageData = {
+        group_id: messageData.group_id,
+        sender_id: user.id,
+        message: messageData.content,
+        media_url: media_url,
+        message_type: media_url ? 'file' : 'text'
+      };
+      
+      console.log('💬 createInternalMessage: Group message data:', groupMessageData);
+      
+      const { data, error } = await supabase
+        .from('group_messages')
+        .insert([groupMessageData])
+        .select('*')
+        .single();
+
+      if (error) throw error;
+      console.log('💬 createInternalMessage: Group message saved successfully:', data);
+      return data;
+      
+    } else {
+      console.log('💬 createInternalMessage: Creating direct message');
+      
+      const directMessageData = {
+        recipient_id: messageData.recipient_id,
+        sender_id: user.id,
+        sender_phone: null,
+        recipient_phone: null,
+        content: messageData.content,
+        direction: messageData.direction || 'outgoing',
+        status: 'sent',
+        sent_at: messageData.sent_at || new Date().toISOString(),
+        media_url,
+        textmagic_id: null
+      };
+      
+      console.log('💬 createInternalMessage: Direct message data:', directMessageData);
+      
+      const { data, error } = await supabase
+        .from('text_messages')
+        .insert([directMessageData])
+        .select('*')
+        .single();
+
+      if (error) throw error;
+      console.log('💬 createInternalMessage: Direct message saved successfully:', data);
+      return data;
+    }
+  } catch (error) {
+    console.error('💬 createInternalMessage: Error occurred:', error);
+    throw new Error(error.message);
+  }
+};
+
+// Text Messages API (for external texting)
 export const createTextMessage = async (messageData, mediaFile = null) => {
   try {
     console.log('📱 createTextMessage: Starting with data:', messageData);
@@ -1291,68 +1648,60 @@ export const createTextMessage = async (messageData, mediaFile = null) => {
     // Upload file if provided
     if (mediaFile) {
       console.log('📱 createTextMessage: Uploading media file...');
-      const fileExt = mediaFile.name.split('.').pop();
-      const fileName = `${Date.now()}.${fileExt}`;
+      console.log('📱 File details:', {
+        name: mediaFile.name,
+        size: mediaFile.size,
+        type: mediaFile.type
+      });
       
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from('message-attachments')
-        .upload(fileName, mediaFile);
-      
-      if (uploadError) throw uploadError;
-      
-      const { data: { publicUrl } } = supabase.storage
-        .from('message-attachments')
-        .getPublicUrl(fileName);
-      
-      media_url = publicUrl;
-      console.log('📱 createTextMessage: Media uploaded:', media_url);
+      try {
+        const fileExt = mediaFile.name.split('.').pop();
+        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+        
+        console.log('📱 Uploading to bucket: message-attachments');
+        console.log('📱 File name:', fileName);
+        
+        const { data: uploadData, error: uploadError } = await supabase.storage
+          .from('message-attachments')
+          .upload(fileName, mediaFile);
+        
+        if (uploadError) {
+          console.error('📱 Upload error:', uploadError);
+          throw new Error(`File upload failed: ${uploadError.message}`);
+        }
+        
+        console.log('📱 Upload successful:', uploadData);
+        
+        const { data: { publicUrl } } = supabase.storage
+          .from('message-attachments')
+          .getPublicUrl(fileName);
+        
+        media_url = publicUrl;
+        console.log('📱 createTextMessage: Media uploaded successfully:', media_url);
+        
+      } catch (uploadError) {
+        console.error('📱 File upload failed:', uploadError);
+        // For now, we'll continue without the file upload
+        // In a production app, you might want to retry or use a different storage solution
+        media_url = null;
+        console.log('📱 Continuing without file upload...');
+      }
     }
 
-    // Determine if this is an internal team message
-    const isInternalMessage = messageData.recipient_id || messageData.recipient_phone === 'internal';
+    // For internal team messages, we don't need external APIs
+    const isInternalMessage = messageData.recipient_id || messageData.group_id;
     console.log('📱 createTextMessage: Is internal message:', isInternalMessage);
+    console.log('📱 createTextMessage: Message type:', messageData.group_id ? 'GROUP' : 'DIRECT');
     
-    // If this is an outgoing message to an external contact, send via TextMagic API
+    // Internal messages are always marked as sent immediately
+    let finalStatus = 'sent';
     let textmagic_id = null;
-    let finalStatus = messageData.status || 'pending';
     
-    if (messageData.direction === 'outgoing' && messageData.recipient_phone && !isInternalMessage && messageData.recipient_phone !== 'internal') {
-      try {
-        console.log('📱 createTextMessage: Sending via TextMagic API...');
-        const { data: session } = await supabase.auth.getSession();
-        
-        const response = await fetch('/api/texting/send-text', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${session.session?.access_token}`
-          },
-          body: JSON.stringify({
-            to: messageData.recipient_phone,
-            message: messageData.content,
-            contact_id: messageData.contact_id,
-            recipient_id: messageData.recipient_id
-          })
-        });
-        
-        const result = await response.json();
-        console.log('📱 createTextMessage: TextMagic result:', result);
-        
-        if (result.success) {
-          textmagic_id = result.textmagic_id;
-          finalStatus = 'sent';
-        } else {
-          finalStatus = 'failed';
-          console.error('📱 createTextMessage: TextMagic failed:', result.error);
-        }
-      } catch (apiError) {
-        console.error('📱 createTextMessage: TextMagic API error:', apiError);
-        finalStatus = 'failed';
-      }
-    } else if (isInternalMessage || messageData.recipient_id) {
-      // For internal team messages, mark as sent immediately
+    if (isInternalMessage) {
       console.log('📱 createTextMessage: Internal team message, marking as sent');
-      finalStatus = 'sent';
+    } else {
+      console.log('📱 createTextMessage: External message - this should not happen in internal chat');
+      finalStatus = 'failed';
     }
 
     console.log('📱 createTextMessage: Final status:', finalStatus);
@@ -1362,6 +1711,7 @@ export const createTextMessage = async (messageData, mediaFile = null) => {
     const finalMessageData = {
       contact_id: messageData.contact_id,
       recipient_id: messageData.recipient_id,
+      group_id: messageData.group_id, // Add support for group messages
       sender_id: user.id,
       sender_phone: isInternalMessage ? null : messageData.sender_phone,
       recipient_phone: isInternalMessage ? null : messageData.recipient_phone,
@@ -1438,6 +1788,128 @@ export const getTextMessagesForUserConversation = async (userId) => {
     return data;
   } catch (error) {
     console.error('📱 getTextMessagesForUserConversation: Error occurred:', error);
+    throw new Error(error.message);
+  }
+};
+
+export const getTextMessagesForGroupConversation = async (groupId) => {
+  try {
+    console.log('📱 getTextMessagesForGroupConversation: Fetching for group:', groupId);
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { data, error } = await supabase
+      .from('group_messages')
+      .select(`
+        *,
+        sender:users!group_messages_sender_id_fkey(first_name, last_name, email)
+      `)
+      .eq('group_id', groupId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      console.error('📱 getTextMessagesForGroupConversation: Error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📱 getTextMessagesForGroupConversation: Found messages:', data?.length || 0);
+    return data;
+  } catch (error) {
+    console.error('📱 getTextMessagesForGroupConversation: Error occurred:', error);
+    throw new Error(error.message);
+  }
+};
+
+// Create a new group
+export const createGroup = async (groupName, memberIds = []) => {
+  try {
+    console.log('👥 createGroup: Creating group:', groupName, 'with members:', memberIds);
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    // Create the group
+    const { data: groupData, error: groupError } = await supabase
+      .from('groups')
+      .insert([{
+        name: groupName,
+        created_by: user.id
+      }])
+      .select('*')
+      .single();
+
+    if (groupError) throw groupError;
+    console.log('👥 createGroup: Group created:', groupData);
+
+    // Add creator as admin member
+    const { error: creatorError } = await supabase
+      .from('group_members')
+      .insert([{
+        group_id: groupData.id,
+        user_id: user.id,
+        role: 'admin'
+      }]);
+
+    if (creatorError) throw creatorError;
+
+    // Add other members
+    if (memberIds.length > 0) {
+      const memberInserts = memberIds.map(memberId => ({
+        group_id: groupData.id,
+        user_id: memberId,
+        role: 'member'
+      }));
+
+      const { error: membersError } = await supabase
+        .from('group_members')
+        .insert(memberInserts);
+
+      if (membersError) throw membersError;
+    }
+
+    console.log('👥 createGroup: Group and members created successfully');
+    return groupData;
+  } catch (error) {
+    console.error('👥 createGroup: Error occurred:', error);
+    throw new Error(error.message);
+  }
+};
+
+// Get user's groups
+export const getUserGroups = async () => {
+  try {
+    console.log('👥 getUserGroups: Fetching user groups');
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) throw userError;
+    if (!user) throw new Error('No authenticated user found');
+
+    const { data, error } = await supabase
+      .from('groups')
+      .select(`
+        *,
+        group_members!inner(user_id, role),
+        creator:users!groups_created_by_fkey(first_name, last_name, email),
+        member_count:group_members(count)
+      `)
+      .eq('group_members.user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('👥 getUserGroups: Error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('👥 getUserGroups: Found groups:', data?.length || 0);
+    return data;
+  } catch (error) {
+    console.error('👥 getUserGroups: Error occurred:', error);
     throw new Error(error.message);
   }
 };
@@ -1952,5 +2424,223 @@ export const exportPolicyData = async (exportData) => {
   } catch (error) {
     console.error('Error exporting policy data:', error);
     throw new Error(error.message);
+  }
+};
+
+// ==================== NOTEPAD ENTRIES API ====================
+
+export const getNotepadEntriesByContactId = async (contactId) => {
+  try {
+    console.log('📝 getNotepadEntriesByContactId: Fetching entries for contact:', contactId);
+    
+    const { data, error } = await supabase
+      .from('notepad_entries')
+      .select('*')
+      .eq('contact_id', contactId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('📝 getNotepadEntriesByContactId: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📝 getNotepadEntriesByContactId: Successfully fetched entries:', data?.length || 0);
+    return data || [];
+  } catch (error) {
+    console.error('📝 getNotepadEntriesByContactId: Error occurred:', error);
+    return [];
+  }
+};
+
+export const createNotepadEntry = async (entryData) => {
+  try {
+    console.log('📝 createNotepadEntry: Starting creation with data:', entryData);
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) {
+      console.error('📝 createNotepadEntry: User error:', userError);
+      throw userError;
+    }
+    if (!user) {
+      console.error('📝 createNotepadEntry: No authenticated user found');
+      throw new Error('No authenticated user found');
+    }
+
+    console.log('📝 createNotepadEntry: Inserting entry into database...');
+    const { data, error } = await supabase
+      .from('notepad_entries')
+      .insert([{
+        ...entryData,
+        created_by: user.id
+      }])
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('📝 createNotepadEntry: Database error:', error);
+      throw error;
+    }
+    
+    console.log('📝 createNotepadEntry: Entry created successfully:', data);
+    return data;
+  } catch (error) {
+    console.error('📝 createNotepadEntry: Error occurred:', error);
+    throw error;
+  }
+};
+
+export const updateNotepadEntry = async (id, updates) => {
+  try {
+    console.log('📝 updateNotepadEntry: Updating entry:', id, 'with data:', updates);
+    
+    const { data, error } = await supabase
+      .from('notepad_entries')
+      .update(updates)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('📝 updateNotepadEntry: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📝 updateNotepadEntry: Entry updated successfully:', data);
+    return data;
+  } catch (error) {
+    console.error('📝 updateNotepadEntry: Error occurred:', error);
+    throw error;
+  }
+};
+
+export const deleteNotepadEntry = async (id) => {
+  try {
+    console.log('📝 deleteNotepadEntry: Deleting entry:', id);
+    
+    const { error } = await supabase
+      .from('notepad_entries')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      console.error('📝 deleteNotepadEntry: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📝 deleteNotepadEntry: Entry deleted successfully');
+    return true;
+  } catch (error) {
+    console.error('📝 deleteNotepadEntry: Error occurred:', error);
+    throw error;
+  }
+};
+
+// ==================== STICKY NOTES API ====================
+
+export const getStickyNotesByContactId = async (contactId) => {
+  try {
+    console.log('📌 getStickyNotesByContactId: Fetching sticky notes for contact:', contactId);
+    
+    const { data, error } = await supabase
+      .from('sticky_notes')
+      .select('*')
+      .eq('contact_id', contactId)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      console.error('📌 getStickyNotesByContactId: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📌 getStickyNotesByContactId: Successfully fetched sticky notes:', data?.length || 0);
+    return data || [];
+  } catch (error) {
+    console.error('📌 getStickyNotesByContactId: Error occurred:', error);
+    return [];
+  }
+};
+
+export const createStickyNote = async (noteData) => {
+  try {
+    console.log('📌 createStickyNote: Starting creation with data:', noteData);
+    
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+      
+    if (userError) {
+      console.error('📌 createStickyNote: User error:', userError);
+      throw userError;
+    }
+    if (!user) {
+      console.error('📌 createStickyNote: No authenticated user found');
+      throw new Error('No authenticated user found');
+    }
+
+    console.log('📌 createStickyNote: Inserting sticky note into database...');
+    const { data, error } = await supabase
+      .from('sticky_notes')
+      .insert([{
+        ...noteData,
+        created_by: user.id
+      }])
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('📌 createStickyNote: Database error:', error);
+      throw error;
+    }
+    
+    console.log('📌 createStickyNote: Sticky note created successfully:', data);
+    return data;
+  } catch (error) {
+    console.error('📌 createStickyNote: Error occurred:', error);
+    throw error;
+  }
+};
+
+export const updateStickyNote = async (id, updates) => {
+  try {
+    console.log('📌 updateStickyNote: Updating sticky note:', id, 'with data:', updates);
+    
+    const { data, error } = await supabase
+      .from('sticky_notes')
+      .update(updates)
+      .eq('id', id)
+      .select('*')
+      .single();
+
+    if (error) {
+      console.error('📌 updateStickyNote: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📌 updateStickyNote: Sticky note updated successfully:', data);
+    return data;
+  } catch (error) {
+    console.error('📌 updateStickyNote: Error occurred:', error);
+    throw error;
+  }
+};
+
+export const deleteStickyNote = async (id) => {
+  try {
+    console.log('📌 deleteStickyNote: Deleting sticky note:', id);
+    
+    const { error } = await supabase
+      .from('sticky_notes')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      console.error('📌 deleteStickyNote: Supabase error:', error);
+      throw new Error(error.message);
+    }
+
+    console.log('📌 deleteStickyNote: Sticky note deleted successfully');
+    return true;
+  } catch (error) {
+    console.error('📌 deleteStickyNote: Error occurred:', error);
+    throw error;
   }
 };

@@ -258,30 +258,6 @@ function ReportsMenu() {
       case 'Notes - User Added':
         setIsNotesUserAddedReportModalOpen(true);
         break;
-      case 'Business Structure':
-        setIsBusinessStructureReportModalOpen(true);
-        break;
-      case 'Broker List':
-        setIsBrokerListReportModalOpen(true);
-        break;
-      case 'CSR':
-        setIsCSRReportModalOpen(true);
-        break;
-      case 'Due Dates':
-        setIsDueDatesReportModalOpen(true);
-        break;
-      case 'Follow Up Notes':
-        setIsFollowUpNotesReportModalOpen(true);
-        break;
-      case 'Hidden & Inactive':
-        setIsHiddenInactiveReportModalOpen(true);
-        break;
-      case 'Notes - System Added':
-        setIsNotesSystemAddedReportModalOpen(true);
-        break;
-      case 'Notes - User Added':
-        setIsNotesUserAddedReportModalOpen(true);
-        break;
       default:
         if (path) {
       navigate(path);

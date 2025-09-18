@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Dialog } from '@headlessui/react';
-import { FiX, FiSend, FiUsers, FiMail, FiSearch, FiSettings, FiEye, FiCalendar, FiUser, FiTag, FiEdit2 } from 'react-icons/fi';
+import { FiX, FiSend, FiUsers, FiMail, FiSearch, FiSettings, FiEye, FiCalendar, FiUser, FiTag, FiEdit2, FiSave, FiPaperclip, FiCopy, FiAlertCircle, FiClock, FiShield } from 'react-icons/fi';
 import ReactQuill from 'react-quill';
 import 'react-quill/dist/quill.snow.css';
 import { useAuth } from '../../context/AuthContext';
@@ -26,6 +26,12 @@ function EmailCampaignModal({
     subject: '',
     content: '',
     recipients: [],
+    cc: [],
+    bcc: [],
+    attachments: [],
+    priority: 'normal',
+    readReceipt: false,
+    deliveryConfirmation: false,
     sendTime: 'now',
     scheduledDate: '',
     scheduledTime: '',
@@ -38,6 +44,10 @@ function EmailCampaignModal({
   const [availableContacts, setAvailableContacts] = useState([]);
   const [selectedTags, setSelectedTags] = useState([]);
   const [contactsLoading, setContactsLoading] = useState(false);
+  const [ccRecipients, setCcRecipients] = useState([]);
+  const [bccRecipients, setBccRecipients] = useState([]);
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  const [attachmentFiles, setAttachmentFiles] = useState([]);
 
   const popularTags = [
     { id: 'all', label: 'All Contacts', count: 150 },
@@ -98,13 +108,14 @@ function EmailCampaignModal({
       : user?.email?.split('@')[0] || 'Team Member';
 
     return `<div style="font-family: sans-serif; font-size: 12px; color: #555; margin-top: 20px; padding-top: 10px; border-top: 1px solid #eee;">
-Sincerely,<br>
-${userName}<br>
-Customer Service Manager at Cusmano Agency<br>
-Phone 203-394-6645 Fax 203-394-6646<br>
-Web www.cusmanoagency.com<br>
-Email alisha@cusmanoagency.com<br>
-425 Kings Hwy E, Fairfield, CT 06825</div>`;
+<p style="margin: 0; line-height: 1.4;">Sincerely,</p>
+<p style="margin: 0; line-height: 1.4; font-weight: bold;">${userName}</p>
+<p style="margin: 0; line-height: 1.4;">Customer Service Manager at Cusmano Agency</p>
+<p style="margin: 0; line-height: 1.4;">Phone 203-394-6645 | Fax 203-394-6646</p>
+<p style="margin: 0; line-height: 1.4;">Web: www.cusmanoagency.com</p>
+<p style="margin: 0; line-height: 1.4;">Email: alisha@cusmanoagency.com</p>
+<p style="margin: 0; line-height: 1.4;">425 Kings Hwy E, Fairfield, CT 06825</p>
+</div>`;
   };
 
   const fetchContacts = async () => {
@@ -145,6 +156,38 @@ Email alisha@cusmanoagency.com<br>
     }));
   };
 
+  const handleAttachmentUpload = (event) => {
+    const files = Array.from(event.target.files);
+    const newAttachments = files.map(file => ({
+      id: Date.now() + Math.random(),
+      name: file.name,
+      size: file.size,
+      type: file.type,
+      file: file
+    }));
+    setAttachmentFiles(prev => [...prev, ...newAttachments]);
+    setFormData(prev => ({
+      ...prev,
+      attachments: [...prev.attachments, ...newAttachments]
+    }));
+  };
+
+  const handleAttachmentRemove = (attachmentId) => {
+    setAttachmentFiles(prev => prev.filter(att => att.id !== attachmentId));
+    setFormData(prev => ({
+      ...prev,
+      attachments: prev.attachments.filter(att => att.id !== attachmentId)
+    }));
+  };
+
+  const formatFileSize = (bytes) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
   const validateForm = () => {
     const newErrors = {};
     
@@ -160,7 +203,7 @@ Email alisha@cusmanoagency.com<br>
       newErrors.content = 'Content is required';
     }
 
-    if (mode === 'send' && formData.recipients.length === 0 && selectedTags.length === 0) {
+    if ((currentModalMode === 'send' || formData.sendTime === 'now') && formData.recipients.length === 0 && selectedTags.length === 0) {
       newErrors.recipients = 'Please select recipients or tags';
     }
 
@@ -171,6 +214,15 @@ Email alisha@cusmanoagency.com<br>
       if (!formData.scheduledTime) {
         newErrors.scheduledTime = 'Scheduled time is required';
       }
+      
+      // Validate that scheduled date is in the future
+      if (formData.scheduledDate) {
+        const scheduledDateTime = new Date(`${formData.scheduledDate}T${formData.scheduledTime}`);
+        const now = new Date();
+        if (scheduledDateTime <= now) {
+          newErrors.scheduledDate = 'Scheduled date must be in the future';
+        }
+      }
     }
 
     setErrors(newErrors);
@@ -180,10 +232,11 @@ Email alisha@cusmanoagency.com<br>
   const handleSubmit = async (e) => {
     e.preventDefault();
     
-    // Handle preview mode transitions
+    // Handle preview mode - directly send the email
     if (currentModalMode === 'preview') {
-      setCurrentModalMode('send');
-      return;
+      // Set sendTime to 'now' for immediate sending
+      setFormData(prev => ({ ...prev, sendTime: 'now' }));
+      // Continue to the sending logic below
     }
     
     if (!validateForm()) {
@@ -193,18 +246,27 @@ Email alisha@cusmanoagency.com<br>
     setIsLoading(true);
     
     try {
-      if (currentModalMode === 'send') {
+      if (currentModalMode === 'send' || currentModalMode === 'preview' || formData.sendTime === 'now') {
         // Send email campaign
         await sendEmailCampaign({
           subject: formData.subject,
           content: formData.content,
           recipients: formData.recipients,
+          cc: ccRecipients,
+          bcc: bccRecipients,
+          attachments: attachmentFiles,
+          priority: formData.priority,
+          readReceipt: formData.readReceipt,
+          deliveryConfirmation: formData.deliveryConfirmation,
           tags: selectedTags,
           sendTime: formData.sendTime,
           scheduledDate: formData.scheduledDate,
           scheduledTime: formData.scheduledTime
         });
-        showSuccess('📧 Email campaign sent successfully!');
+        const message = formData.sendTime === 'scheduled' 
+          ? `📅 Email campaign scheduled for ${formData.scheduledDate} at ${formData.scheduledTime}!`
+          : '📧 Email campaign sent successfully!';
+        showSuccess(message);
       } else if (currentModalMode === 'edit') {
         // Update existing template
         await updateEmailTemplate(initialTemplateData.id, {
@@ -244,7 +306,7 @@ Email alisha@cusmanoagency.com<br>
       case 'edit': return 'Edit Email Template';
       case 'saveAs': return 'Save Template As';
       case 'create': return 'Create New Template';
-      default: return initialTemplateData?.title || 'Send Email Campaign';
+      default: return initialTemplateData?.title || 'Send Email Campaign (via Outlook)';
     }
   };
 
@@ -255,7 +317,10 @@ Email alisha@cusmanoagency.com<br>
         case 'edit': return 'Updating...';
         case 'saveAs': 
         case 'create': return 'Saving...';
-        default: return 'Sending...';
+        default: 
+          if (formData.sendTime === 'scheduled') return 'Scheduling...';
+          if (formData.sendTime === 'save_only') return 'Saving...';
+          return 'Sending...';
       }
     }
     
@@ -264,7 +329,10 @@ Email alisha@cusmanoagency.com<br>
       case 'edit': return 'Update Template';
       case 'saveAs': 
       case 'create': return 'Save Template';
-      default: return mode === 'send' ? 'Next: Preview Recipients' : 'Send Campaign';
+      default: 
+        if (formData.sendTime === 'scheduled') return 'Schedule Email';
+        if (formData.sendTime === 'save_only') return 'Save Template';
+        return 'Send Email';
     }
   };
 
@@ -292,7 +360,7 @@ Email alisha@cusmanoagency.com<br>
               <div>
                 <h2 className="text-2xl font-bold">{getModalTitle()}</h2>
                 <p className="text-blue-100 text-sm">
-                  {currentModalMode === 'preview' ? 'Preview and customize your email template' :
+                  {currentModalMode === 'preview' ? 'Preview and send your email template' :
                     currentModalMode === 'send' ? 'Compose and send your email campaign' :
                       currentModalMode === 'edit' ? 'Edit your email template' :
                         'Create a new email template'}
@@ -366,6 +434,8 @@ Email alisha@cusmanoagency.com<br>
                       Template Title *
                     </label>
                     <input
+                      id="email-title-input"
+                      name="emailTitle"
                       type="text"
                       value={formData.title}
                       onChange={(e) => handleInputChange('title', e.target.value)}
@@ -403,6 +473,8 @@ Email alisha@cusmanoagency.com<br>
                     Subject *
                   </label>
                   <input
+                    id="email-subject-input"
+                    name="emailSubject"
                     type="text"
                     value={formData.subject}
                     onChange={(e) => handleInputChange('subject', e.target.value)}
@@ -436,71 +508,295 @@ Email alisha@cusmanoagency.com<br>
                   )}
                 </div>
 
-                {/* Send Time - Only show for send mode */}
-                {currentModalMode === 'send' && (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Send Time
-                    </label>
-                    <div className="space-y-3">
-                      <label className="flex items-center">
-                        <input
-                          type="radio"
-                          name="sendTime"
-                          value="now"
-                          checked={formData.sendTime === 'now'}
-                          onChange={(e) => handleInputChange('sendTime', e.target.value)}
-                          className="mr-2 text-blue-600 focus:ring-blue-500"
-                        />
-                        Send Now
-                      </label>
-                      <label className="flex items-center">
-                        <input
-                          type="radio"
-                          name="sendTime"
-                          value="scheduled"
-                          checked={formData.sendTime === 'scheduled'}
-                          onChange={(e) => handleInputChange('sendTime', e.target.value)}
-                          className="mr-2 text-blue-600 focus:ring-blue-500"
-                        />
-                        Schedule for Later
-                      </label>
-                    </div>
+                {/* Advanced Email Features */}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-lg font-semibold text-gray-900">Advanced Options</h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
+                      className="flex items-center gap-2 px-3 py-2 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors text-sm font-medium"
+                    >
+                      <FiSettings className="w-4 h-4" />
+                      {showAdvancedOptions ? 'Hide Options' : 'Show Options'}
+                    </button>
+                  </div>
 
-                    {formData.sendTime === 'scheduled' && (
-                      <div className="mt-3 grid grid-cols-2 gap-4">
+                  {showAdvancedOptions && (
+                    <div className="space-y-4 p-4 bg-gray-50 rounded-xl border border-gray-200">
+                      {/* CC and BCC */}
+                      <div className="grid grid-cols-2 gap-4">
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Date
+                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                            CC Recipients
                           </label>
-                          <input
-                            type="date"
-                            value={formData.scheduledDate}
-                            onChange={(e) => handleInputChange('scheduledDate', e.target.value)}
-                            className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                          />
-                          {errors.scheduledDate && (
-                            <p className="mt-1 text-sm text-red-600">{errors.scheduledDate}</p>
-                          )}
+                          <div className="space-y-2">
+                            {ccRecipients.map(recipient => (
+                              <div key={recipient.id} className="flex items-center justify-between bg-white p-2 rounded-lg border">
+                                <span className="text-sm text-gray-700">{recipient.email}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setCcRecipients(prev => prev.filter(r => r.id !== recipient.id))}
+                                  className="text-red-500 hover:text-red-700 p-1 rounded-full hover:bg-red-100 transition-colors"
+                                >
+                                  <FiX className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
+                            <div className="relative">
+                              <input
+                                type="text"
+                                placeholder="Search contacts or enter email..."
+                                className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                                onKeyPress={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    const email = e.target.value.trim();
+                                    if (email && email.includes('@')) {
+                                      setCcRecipients(prev => [...prev, { id: Date.now(), email }]);
+                                      e.target.value = '';
+                                    }
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const searchTerm = e.target.value;
+                                  if (searchTerm.length > 2) {
+                                    // Filter contacts and users for suggestions
+                                    const filtered = availableContacts.filter(contact => {
+                                      const name = String(contact.name || '').toLowerCase();
+                                      const email = String(contact.email || '').toLowerCase();
+                                      return name.includes(searchTerm.toLowerCase()) || email.includes(searchTerm.toLowerCase());
+                                    });
+                                    // You could show a dropdown here with filtered results
+                                  }
+                                }}
+                              />
+                              {/* Add a small indicator that this supports search */}
+                              <div className="absolute right-2 top-2">
+                                <FiSearch className="w-4 h-4 text-gray-400" />
+                              </div>
+                            </div>
+                          </div>
                         </div>
+
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-1">
-                            Time
+                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                            BCC Recipients
                           </label>
-                          <input
-                            type="time"
-                            value={formData.scheduledTime}
-                            onChange={(e) => handleInputChange('scheduledTime', e.target.value)}
-                            className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                          />
-                          {errors.scheduledTime && (
-                            <p className="mt-1 text-sm text-red-600">{errors.scheduledTime}</p>
-                          )}
+                          <div className="space-y-2">
+                            {bccRecipients.map(recipient => (
+                              <div key={recipient.id} className="flex items-center justify-between bg-white p-2 rounded-lg border">
+                                <span className="text-sm text-gray-700">{recipient.email}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => setBccRecipients(prev => prev.filter(r => r.id !== recipient.id))}
+                                  className="text-red-500 hover:text-red-700 p-1 rounded-full hover:bg-red-100 transition-colors"
+                                >
+                                  <FiX className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ))}
+                            <div className="relative">
+                              <input
+                                type="text"
+                                placeholder="Search contacts or enter email..."
+                                className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                                onKeyPress={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    const email = e.target.value.trim();
+                                    if (email && email.includes('@')) {
+                                      setBccRecipients(prev => [...prev, { id: Date.now(), email }]);
+                                      e.target.value = '';
+                                    }
+                                  }
+                                }}
+                                onChange={(e) => {
+                                  const searchTerm = e.target.value;
+                                  if (searchTerm.length > 2) {
+                                    // Filter contacts and users for suggestions
+                                    const filtered = availableContacts.filter(contact => {
+                                      const name = String(contact.name || '').toLowerCase();
+                                      const email = String(contact.email || '').toLowerCase();
+                                      return name.includes(searchTerm.toLowerCase()) || email.includes(searchTerm.toLowerCase());
+                                    });
+                                    // You could show a dropdown here with filtered results
+                                  }
+                                }}
+                              />
+                              {/* Add a small indicator that this supports search */}
+                              <div className="absolute right-2 top-2">
+                                <FiSearch className="w-4 h-4 text-gray-400" />
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       </div>
-                    )}
+
+                      {/* Priority and Options */}
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                            Priority
+                          </label>
+                          <select
+                            value={formData.priority}
+                            onChange={(e) => handleInputChange('priority', e.target.value)}
+                            className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                          >
+                            <option value="low">Low Priority</option>
+                            <option value="normal">Normal Priority</option>
+                            <option value="high">High Priority</option>
+                            <option value="urgent">Urgent</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                            Email Options
+                          </label>
+                          <div className="space-y-2">
+                            <label className="flex items-center">
+                              <input
+                                type="checkbox"
+                                checked={formData.readReceipt}
+                                onChange={(e) => handleInputChange('readReceipt', e.target.checked)}
+                                className="mr-2 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span className="text-sm text-gray-700">Request read receipt</span>
+                            </label>
+                            <label className="flex items-center">
+                              <input
+                                type="checkbox"
+                                checked={formData.deliveryConfirmation}
+                                onChange={(e) => handleInputChange('deliveryConfirmation', e.target.checked)}
+                                className="mr-2 text-blue-600 focus:ring-blue-500"
+                              />
+                              <span className="text-sm text-gray-700">Delivery confirmation</span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Attachments */}
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Attachments
+                        </label>
+                        <div className="space-y-2">
+                          {attachmentFiles.map(attachment => (
+                            <div key={attachment.id} className="flex items-center justify-between bg-white p-3 rounded-lg border border-gray-200">
+                              <div className="flex items-center gap-3">
+                                <FiPaperclip className="w-4 h-4 text-gray-500" />
+                                <div>
+                                  <div className="text-sm font-medium text-gray-900">{attachment.name}</div>
+                                  <div className="text-xs text-gray-500">{formatFileSize(attachment.size)}</div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleAttachmentRemove(attachment.id)}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-full hover:bg-red-100 transition-colors"
+                              >
+                                <FiX className="w-4 h-4" />
+                              </button>
+                            </div>
+                          ))}
+                          <label className="flex items-center justify-center gap-2 p-4 border-2 border-dashed border-gray-300 rounded-lg hover:border-blue-500 hover:bg-blue-50 transition-colors cursor-pointer">
+                            <FiPaperclip className="w-5 h-5 text-gray-500" />
+                            <span className="text-sm text-gray-600 font-medium">Click to attach files</span>
+                            <input
+                              type="file"
+                              multiple
+                              onChange={handleAttachmentUpload}
+                              className="hidden"
+                              accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.gif"
+                            />
+                          </label>
+                          <p className="text-xs text-gray-500">
+                            Supported formats: PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, JPG, PNG, GIF (Max 25MB per file)
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Scheduling Options - Show for all modes */}
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Scheduling Options
+                  </label>
+                  <div className="space-y-3">
+                    <label className="flex items-center">
+                      <input
+                        type="radio"
+                        name="sendTime"
+                        value="now"
+                        checked={formData.sendTime === 'now'}
+                        onChange={(e) => handleInputChange('sendTime', e.target.value)}
+                        className="mr-2 text-blue-600 focus:ring-blue-500"
+                      />
+                      Send Now (via Outlook)
+                    </label>
+                    <label className="flex items-center">
+                      <input
+                        type="radio"
+                        name="sendTime"
+                        value="scheduled"
+                        checked={formData.sendTime === 'scheduled'}
+                        onChange={(e) => handleInputChange('sendTime', e.target.value)}
+                        className="mr-2 text-blue-600 focus:ring-blue-500"
+                      />
+                      Schedule for Later
+                    </label>
+                    <label className="flex items-center">
+                      <input
+                        type="radio"
+                        name="sendTime"
+                        value="save_only"
+                        checked={formData.sendTime === 'save_only'}
+                        onChange={(e) => handleInputChange('sendTime', e.target.value)}
+                        className="mr-2 text-blue-600 focus:ring-blue-500"
+                      />
+                      Save Template Only
+                    </label>
                   </div>
-                )}
+
+                  {formData.sendTime === 'scheduled' && (
+                    <div className="mt-3 grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          Date
+                        </label>
+                        <input
+                          type="date"
+                          value={formData.scheduledDate}
+                          onChange={(e) => handleInputChange('scheduledDate', e.target.value)}
+                          min={new Date().toISOString().split('T')[0]}
+                          className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        />
+                        {errors.scheduledDate && (
+                          <p className="mt-1 text-sm text-red-600">{errors.scheduledDate}</p>
+                        )}
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">
+                          Time
+                        </label>
+                        <input
+                          type="time"
+                          value={formData.scheduledTime}
+                          onChange={(e) => handleInputChange('scheduledTime', e.target.value)}
+                          className="w-full p-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        />
+                        {errors.scheduledTime && (
+                          <p className="mt-1 text-sm text-red-600">{errors.scheduledTime}</p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
  
                 {/* Action Buttons */}
                 <div className="flex justify-between items-center pt-6 border-t border-gray-200">
@@ -536,8 +832,8 @@ Email alisha@cusmanoagency.com<br>
               </form>
             </div>
 
-            {/* Right Column - Recipients Selection (Only for send mode) */}
-            {currentModalMode === 'send' && (
+            {/* Right Column - Recipients Selection (Show for send, preview, and scheduled modes) */}
+            {(currentModalMode === 'send' || currentModalMode === 'preview' || formData.sendTime === 'now' || formData.sendTime === 'scheduled') && (
               <div className="w-96 bg-gray-50 border-l border-gray-200 p-6 overflow-y-auto">
                 <div className="space-y-6">
                   {/* Header */}
@@ -636,13 +932,71 @@ Email alisha@cusmanoagency.com<br>
                     </div>
                   )}
 
+                  {/* Individual Contact Search Results */}
+                  {searchTerm && (
+                    <div>
+                      <h4 className="text-sm font-semibold text-gray-900 mb-3">Search Results</h4>
+                      <div className="bg-white rounded-lg border border-gray-200 max-h-48 overflow-y-auto">
+                        {filteredContacts.length > 0 ? (
+                          filteredContacts.slice(0, 10).map((contact) => (
+                            <button
+                              key={`contact-${contact.id}`}
+                              onClick={() => {
+                                const isAlreadySelected = formData.recipients.find(r => r.id === contact.id);
+                                if (!isAlreadySelected) {
+                                  setFormData(prev => ({
+                                    ...prev,
+                                    recipients: [...prev.recipients, {
+                                      id: contact.id,
+                                      name: contact.name || `${contact.first_name || ''} ${contact.last_name || ''}`.trim(),
+                                      email: contact.email,
+                                      type: 'contact'
+                                    }]
+                                  }));
+                                }
+                                setSearchTerm('');
+                              }}
+                              disabled={formData.recipients.find(r => r.id === contact.id)}
+                              className="w-full px-3 py-2 text-left hover:bg-gray-50 border-b border-gray-100 last:border-b-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <div className="flex items-center space-x-3">
+                                <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
+                                  <span className="text-sm font-medium text-blue-600">
+                                    {contact.first_name?.[0] || contact.name?.[0] || 'C'}{contact.last_name?.[0] || contact.name?.split(' ')[1]?.[0] || ''}
+                                  </span>
+                                </div>
+                                <div className="flex-1">
+                                  <div className="flex items-center space-x-2">
+                                    <span className="font-medium text-sm text-gray-900">
+                                      {contact.name || `${contact.first_name || ''} ${contact.last_name || ''}`.trim() || 'Unnamed Contact'}
+                                    </span>
+                                    {formData.recipients.find(r => r.id === contact.id) && (
+                                      <span className="text-xs bg-green-100 text-green-600 px-2 py-0.5 rounded">
+                                        Selected
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-xs text-gray-500">{contact.email || 'No email'}</div>
+                                </div>
+                              </div>
+                            </button>
+                          ))
+                        ) : (
+                          <div className="px-3 py-4 text-center text-sm text-gray-500">
+                            {contactsLoading ? 'Searching...' : 'No contacts found matching your search'}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Contacts Section */}
                   <div>
                     <h4 className="text-sm font-semibold text-gray-900 mb-3">Contacts</h4>
                     <div className="bg-white rounded-lg border border-gray-200 p-4 text-center">
                       <FiUsers className="w-8 h-8 text-gray-400 mx-auto mb-2" />
                       <p className="text-sm text-gray-600 mb-2">
-                        You can use the search to add individual contacts to your campaign.
+                        {searchTerm ? 'Search results shown above' : 'Use the search above to find and add individual contacts to your campaign.'}
                       </p>
                       {contactsLoading ? (
                         <div className="text-xs text-blue-600">Loading contacts...</div>

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { FiX, FiUser, FiPhone, FiMail, FiMapPin, FiCalendar, FiEdit2, FiPlus, FiFileText, FiEye } from 'react-icons/fi';
+import { FiX, FiUser, FiPhone, FiMail, FiMapPin, FiCalendar, FiEdit2, FiPlus, FiFileText, FiEye, FiBookOpen } from 'react-icons/fi';
 import { getFilledFormsByContactId, getPolicyDocumentsByContactId } from '../../services/api';
 import AccordFormFiller from '../forms/AccordFormFiller';
+import NotepadModal from './NotepadModal';
 
 function FocusedViewModal({ 
   isOpen, 
@@ -19,6 +20,7 @@ function FocusedViewModal({
   const [policyDocuments, setPolicyDocuments] = useState([]);
   const [loading, setLoading] = useState(false);
   const [isAccordFormFillerOpen, setIsAccordFormFillerOpen] = useState(false);
+  const [isNotepadOpen, setIsNotepadOpen] = useState(false);
 
   useEffect(() => {
     if (isOpen && contact) {
@@ -81,6 +83,7 @@ function FocusedViewModal({
   const tabs = [
     { id: 'overview', label: 'Overview', icon: FiUser },
     { id: 'notes', label: 'Notes', icon: FiEdit2 },
+    { id: 'notepad', label: 'Notepad', icon: FiBookOpen },
     { id: 'calls', label: 'Phone Calls', icon: FiPhone },
     { id: 'meetings', label: 'Meetings', icon: FiCalendar },
     { id: 'forms', label: 'Forms', icon: FiFileText },
@@ -379,10 +382,68 @@ function FocusedViewModal({
     </div>
   );
 
+  const renderNotepad = () => (
+    <div className="space-y-4">
+      <div className="flex justify-between items-center">
+        <div>
+          <h4 className="text-lg font-semibold text-gray-900">Notepad & Whiteboard</h4>
+          <p className="text-sm text-gray-600">Create rich notes and strategies for {contact?.firstName} {contact?.lastName}</p>
+        </div>
+        <button
+          onClick={() => setIsNotepadOpen(true)}
+          className="px-4 py-2 bg-gradient-to-r from-purple-500 to-pink-600 text-white rounded-lg hover:from-purple-600 hover:to-pink-700 transition-all duration-200 flex items-center space-x-2"
+        >
+          <FiBookOpen className="w-4 h-4" />
+          <span>Open Notepad</span>
+        </button>
+      </div>
+      
+      <div className="bg-gradient-to-br from-purple-50 to-pink-50 rounded-xl p-6 border border-purple-200">
+        <div className="text-center">
+          <div className="text-4xl mb-4">📝</div>
+          <h3 className="text-lg font-semibold text-gray-900 mb-2">AI-Powered Notepad & Whiteboard</h3>
+          <p className="text-gray-600 mb-4 max-w-md mx-auto">
+            Create rich text notes, strategies, and action plans with AI-powered prompts tailored specifically for {contact?.firstName} {contact?.lastName}.
+          </p>
+          <div className="grid grid-cols-2 gap-3 max-w-md mx-auto">
+            <div className="bg-white rounded-lg p-3 border border-purple-200">
+              <div className="text-lg mb-1">🤖</div>
+              <div className="text-sm font-medium text-gray-900">AI Prompts</div>
+              <div className="text-xs text-gray-600">Smart suggestions</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-purple-200">
+              <div className="text-lg mb-1">📋</div>
+              <div className="text-sm font-medium text-gray-900">Rich Editor</div>
+              <div className="text-xs text-gray-600">Format & organize</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-purple-200">
+              <div className="text-lg mb-1">💾</div>
+              <div className="text-sm font-medium text-gray-900">Auto Save</div>
+              <div className="text-xs text-gray-600">Never lose work</div>
+            </div>
+            <div className="bg-white rounded-lg p-3 border border-purple-200">
+              <div className="text-lg mb-1">🔍</div>
+              <div className="text-sm font-medium text-gray-900">Search</div>
+              <div className="text-xs text-gray-600">Find quickly</div>
+            </div>
+          </div>
+          <button
+            onClick={() => setIsNotepadOpen(true)}
+            className="mt-6 px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-600 text-white rounded-lg hover:from-purple-600 hover:to-pink-700 transition-all duration-200 transform hover:scale-105 flex items-center space-x-2 mx-auto"
+          >
+            <FiBookOpen className="w-5 h-5" />
+            <span>Start Writing</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderTabContent = () => {
     switch (activeTab) {
       case 'overview': return renderOverview();
       case 'notes': return renderNotes();
+      case 'notepad': return renderNotepad();
       case 'calls': return renderPhoneCalls();
       case 'meetings': return renderMeetings();
       case 'forms': return renderForms();
@@ -430,6 +491,16 @@ function FocusedViewModal({
         isOpen={isAccordFormFillerOpen}
         onClose={() => setIsAccordFormFillerOpen(false)}
         contact={contact}
+      />
+
+      <NotepadModal
+        isOpen={isNotepadOpen}
+        onClose={() => setIsNotepadOpen(false)}
+        contact={contact}
+        onEntrySaved={() => {
+          // Refresh any relevant data if needed
+          console.log('Notepad entry saved');
+        }}
       />
     </div>
   );

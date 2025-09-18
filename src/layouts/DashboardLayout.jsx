@@ -20,6 +20,7 @@ import UserProfileModal from '../components/common/UserProfileModal';
 import MakeCallModal from '../components/calls/MakeCallModal';
 import ChatWindow from '../components/chat/ChatWindow';
 import UserSelectModal from '../components/users/UserSelectModal';
+import StickyNoteModal from '../components/common/StickyNoteModal';
 import { useCustomization } from '../context/CustomizationContext';
 
 const DashboardLayout = () => {
@@ -43,6 +44,9 @@ const DashboardLayout = () => {
   const [isUserProfileModalOpen, setIsUserProfileModalOpen] = useState(false);
   const [isMakeCallModalOpen, setIsMakeCallModalOpen] = useState(false);
   const [isUserSelectModalOpen, setIsUserSelectModalOpen] = useState(false);
+  const [isStickyNoteModalOpen, setIsStickyNoteModalOpen] = useState(false);
+  const [stickyNoteModalMode, setStickyNoteModalMode] = useState('create');
+  const [selectedStickyNote, setSelectedStickyNote] = useState(null);
 
   // Chat windows management
   const [chatWindows, setChatWindows] = useState([]);
@@ -192,6 +196,9 @@ const DashboardLayout = () => {
               <button onClick={() => { setIsAddNoteModalOpen(true); setIsFabExpanded(false); }} className="flex items-center space-x-2 text-gray-800 hover:bg-green-200 hover:text-green-900 rounded w-full px-2 py-1">
                 <FiEdit2 /><span>Add Note</span>
               </button>
+              <button onClick={() => { setStickyNoteModalMode('create'); setSelectedStickyNote(null); setIsStickyNoteModalOpen(true); setIsFabExpanded(false); }} className="flex items-center space-x-2 text-gray-800 hover:bg-yellow-200 hover:text-yellow-900 rounded w-full px-2 py-1">
+                <FiEdit2 /><span>Sticky Note</span>
+              </button>
               <button onClick={() => { setIsEmailModalOpen(true); setIsFabExpanded(false); }} className="flex items-center space-x-2 text-gray-800 hover:bg-green-200 hover:text-green-900 rounded w-full px-2 py-1">
                 <FiMail /><span>Send Email</span>
               </button>
@@ -240,6 +247,13 @@ const DashboardLayout = () => {
           onClose={() => setIsUserSelectModalOpen(false)} 
           onUserSelected={openChatWithUser}
           placeholder="Search team members to chat with..."
+        />
+        <StickyNoteModal 
+          isOpen={isStickyNoteModalOpen} 
+          onClose={() => setIsStickyNoteModalOpen(false)} 
+          mode={stickyNoteModalMode}
+          note={selectedStickyNote}
+          onNoteSaved={triggerRefresh}
         />
       </main>
     </div>

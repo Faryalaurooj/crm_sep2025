@@ -109,6 +109,9 @@ export const AuthProvider = ({ children }) => {
     signIn,
     signUp,
     signOut,
+    // Add aliases for compatibility
+    login: signIn,
+    logout: signOut,
   };
 
   return (

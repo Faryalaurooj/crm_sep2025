@@ -8,7 +8,7 @@ import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import { ResizableBox } from 'react-resizable';
 import 'react-resizable/css/styles.css';
-import { getCalendarEvents, createCalendarEvent, deleteCalendarEvent, getUsers } from '../services/api';
+import { getCalendarEvents, createCalendarEvent, deleteCalendarEvent, getUsers, getStickyNotes } from '../services/api';
 import { updateNote, deleteNote } from '../services/api';
 import { getOutlookCalendarEvents, initializeOutlookSync } from '../services/outlookSync';
 import {
@@ -516,23 +516,23 @@ function Dashboard() {
   // Fetch sticky notes
   useEffect(() => {
     if (settings?.showStickyNotes) {
-      // fetchStickyNotes(); // Commented out to prevent errors
+      fetchStickyNotes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings?.showStickyNotes, refreshTrigger]);
 
-  // const fetchStickyNotes = async () => {
-  //   try {
-  //     setStickyNotesLoading(true);
-  //     const notes = await getStickyNotes();
-  //     setStickyNotes(notes || []);
-  //   } catch (error) {
-  //     console.error('Error fetching sticky notes:', error);
-  //     setStickyNotes([]);
-  //   } finally {
-  //     setStickyNotesLoading(false);
-  //   }
-  // };
+  const fetchStickyNotes = async () => {
+    try {
+      setStickyNotesLoading(true);
+      const notes = await getStickyNotes();
+      setStickyNotes(notes || []);
+    } catch (error) {
+      console.error('Error fetching sticky notes:', error);
+      setStickyNotes([]);
+    } finally {
+      setStickyNotesLoading(false);
+    }
+  };
 
   const handleStickyNoteUpdate = (noteId, newPosition) => {
     setStickyNotes(prevNotes =>
@@ -546,6 +546,12 @@ function Dashboard() {
 
   const handleStickyNoteDelete = (noteId) => {
     setStickyNotes(prevNotes => prevNotes.filter(note => note.id !== noteId));
+  };
+
+  const handleStickyNoteEdit = (note) => {
+    // This will be handled by the layout component
+    // We'll pass this function to the StickyNote component
+    console.log('Edit sticky note:', note);
   };
 
   const renewals = [
@@ -1317,6 +1323,7 @@ function Dashboard() {
                   note={note}
                   onUpdate={handleStickyNoteUpdate}
                   onDelete={handleStickyNoteDelete}
+                  onEdit={handleStickyNoteEdit}
                 />
               </div>
             ))
