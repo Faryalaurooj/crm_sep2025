@@ -1,6 +1,8 @@
 // vite.config.js
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import dotenv from 'dotenv';
+
 import path from 'path';
 
 export default defineConfig({
@@ -11,9 +13,6 @@ export default defineConfig({
     },
   },
   server: {
-    host:true,
-    port: 5173,
-
     proxy: {
       '/api': {
         target: 'http://localhost:5000', // Your Express backend
@@ -23,3 +22,5 @@ export default defineConfig({
     },
   },
 });
+
+dotenv.config();
